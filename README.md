@@ -8,3 +8,4 @@ Platformă web pentru gestionarea cursurilor și înscrierilor studenților.
 - client - aplicația React
 - load - teste de performanță
 - docs - documentație
+
