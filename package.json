@@ -3,25 +3,31 @@
   "version": "1.0.0",
   "description": "Platformă web pentru gestionarea cursurilor și înscrierilor studenților.",
   "main": "index.js",
+  "private": true,
   "directories": {
     "doc": "docs"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "dev": "concurrently \"npm --prefix server run dev\" \"npm --prefix client run dev\""
+    "install:all": "npm --prefix server install && npm --prefix client install",
+    "dev": "concurrently \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "build": "npm --prefix client run build",
+    "start": "npm --prefix server start",
+    "db:init": "node -e \"console.log('db:init placeholder - pending DB connection')\"",
+    "seed": "node -e \"console.log('seed placeholder - pending B5')\"",
+    "test": "npm --prefix server test --if-present",
+    "coverage": "node -e \"console.log('coverage placeholder - pending C7/CI')\"",
+    "test:e2e": "node -e \"console.log('test:e2e placeholder - pending C7/E2E')\"",
+    "load": "node -e \"console.log('load placeholder - pending B6/k6')\"",
+    "sim:notify": "node -e \"console.log('sim:notify placeholder - pending C6')\""
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/iuliagherghe80-lab/Course_Enrollment_TW.git"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
   "bugs": {
     "url": "https://github.com/iuliagherghe80-lab/Course_Enrollment_TW/issues"
   },
   "homepage": "https://github.com/iuliagherghe80-lab/Course_Enrollment_TW#readme",
-  "private": "true",
   "devDependencies": {
     "concurrently": "^10.1.0"
   }
