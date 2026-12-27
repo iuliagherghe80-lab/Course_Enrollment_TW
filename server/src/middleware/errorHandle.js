@@ -1,25 +1,18 @@
-export class AppError extends Error {
-  constructor(status, code, message, details = []) {
-    super(message);
-    this.status = status;
-    this.code = code;
-    this.details = details;
-  }
-}
-
-export function notFoundHandler(req, res) {
-  res.status(404).json({
-    error: {
-      code: "NOT_FOUND",
-      message: "Resursa nu a fost găsită.",
-      details: [],
-    },
-  });
-}
-
 export function errorHandler(err, req, res, next) {
   if (res.headersSent) {
     return next(err);
+  }
+
+  if (err?.name === "SequelizeUniqueConstraintError") {
+    err = new AppError(409, "CONFLICT", "Înregistrarea există deja.");
+  } else if (err?.name === "SequelizeValidationError") {
+    const validationDetails = (err.errors || []).map((e) => ({
+      field: e.path,
+      message: e.message,
+    }));
+    err = new AppError(400, "VALIDATION_ERROR", "Date invalide.", validationDetails);
+  } else if (err?.name === "SequelizeForeignKeyConstraintError") {
+    err = new AppError(400, "INVALID_REFERENCE", "Referință invalidă în baza de date.");
   }
 
   const status = Number.isInteger(err?.status) ? err.status : 500;
