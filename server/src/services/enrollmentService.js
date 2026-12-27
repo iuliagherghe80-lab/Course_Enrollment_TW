@@ -153,6 +153,7 @@ export async function cancelEnrollment(studentId, courseId, now = new Date()) {
       type: Transaction.TYPES.IMMEDIATE,
     });
     let promotion = null;
+    let removedWaitlistPosition = null;
 
     try {
       const activeEnrollment = await Enrollment.findOne({
@@ -181,6 +182,10 @@ export async function cancelEnrollment(studentId, courseId, now = new Date()) {
       }
 
       const previousStatus = activeEnrollment.status;
+      if (previousStatus === "WAITLISTED") {
+        removedWaitlistPosition = activeEnrollment.waitlistPosition;
+      }
+
       await activeEnrollment.update(
         { status: "CANCELLED", waitlistPosition: null },
         { transaction }
@@ -205,10 +210,14 @@ export async function cancelEnrollment(studentId, courseId, now = new Date()) {
             );
           }
 
+          const promotedFromPosition = nextWaitlisted.waitlistPosition;
+
           await nextWaitlisted.update(
             { status: "ENROLLED", waitlistPosition: null },
             { transaction }
           );
+
+          removedWaitlistPosition = promotedFromPosition;
 
           promotion = {
             event: "WAITLIST_PROMOTED",
@@ -234,6 +243,26 @@ export async function cancelEnrollment(studentId, courseId, now = new Date()) {
             }
           );
         }
+      }
+
+      if (removedWaitlistPosition !== null) {
+        await sequelize.query(
+          `UPDATE enrollments
+           SET waitlist_position = waitlist_position - 1,
+               updated_at = :updatedAt
+           WHERE course_id = :courseId
+             AND status = 'WAITLISTED'
+             AND waitlist_position > :removedPos`,
+          {
+            replacements: {
+              courseId,
+              removedPos: removedWaitlistPosition,
+              updatedAt: now.toISOString(),
+            },
+            type: QueryTypes.UPDATE,
+            transaction,
+          }
+        );
       }
 
       await transaction.commit();

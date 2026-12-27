@@ -299,3 +299,48 @@ test("CON: 20 de cereri concurente pentru un singur loc -> exact 1 ENROLLED, 19 
   assert.equal(enrolledInDb, 1);
   assert.equal(waitlistedInDb, 19);
 });
+
+test("un student nu poate anula inscrierea altui student si dubla anulare intoarce 404", async () => {
+  const now = Date.now();
+  const course = await Course.create({
+    code: "SEC401",
+    title: "Securitate inscriere",
+    department: "CSIE",
+    credits: 5,
+    capacity: 2,
+    semester: 1,
+    year: 2026,
+    enrollStart: new Date(now - 3600_000),
+    enrollEnd: new Date(now + 3600_000),
+  });
+
+  // Student 0 se inscrie
+  await fetch(`${baseUrl}/api/courses/${course.id}/enroll`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${students[0].token}` },
+  });
+
+  // Student 5 (neinscris) incearca sa anuleze -> nu are dreptul / nu exista inscrierea lui
+  const otherCancel = await fetch(`${baseUrl}/api/courses/${course.id}/enroll`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${students[5].token}` },
+  });
+  assert.equal(otherCancel.status, 404);
+
+  // Student 0 isi anuleaza prima data -> 200
+  const firstCancel = await fetch(`${baseUrl}/api/courses/${course.id}/enroll`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${students[0].token}` },
+  });
+  assert.equal(firstCancel.status, 200);
+
+  // Student 0 trimite anularea a doua oara -> 404 (nu modifica enrolled_count din nou)
+  const secondCancel = await fetch(`${baseUrl}/api/courses/${course.id}/enroll`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${students[0].token}` },
+  });
+  assert.equal(secondCancel.status, 404);
+
+  const refreshed = await Course.findByPk(course.id);
+  assert.equal(refreshed.enrolledCount, 0);
+});
