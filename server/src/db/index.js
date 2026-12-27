@@ -19,5 +19,6 @@ export async function connectDatabase() {
     await sequelize.authenticate();
     await sequelize.query("PRAGMA journal_mode=WAL;");
     await sequelize.query("PRAGMA foreign_keys=ON;");
+    await sequelize.query("PRAGMA busy_timeout=5000;");
     return sequelize;
 }

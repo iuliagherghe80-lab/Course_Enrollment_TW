@@ -1,4 +1,4 @@
-import { Op, QueryTypes } from "sequelize";
+import { Op, QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../db/index.js";
 import { Course } from "../models/Course.js";
 import { Enrollment } from "../models/Enrollment.js";
@@ -12,6 +12,14 @@ const ALLOWED_TRANSITIONS = {
   CANCELLED: [],
   EXPIRED: [],
 };
+
+let writeQueue = Promise.resolve();
+
+function enqueueWrite(fn) {
+  const next = writeQueue.then(fn, fn);
+  writeQueue = next.catch(() => {});
+  return next;
+}
 
 export function canTransition(fromStatus, toStatus) {
   const allowed = ALLOWED_TRANSITIONS[fromStatus] || [];
@@ -45,171 +53,210 @@ async function notifyPromotion(payload) {
 }
 
 export async function enrollStudent(studentId, courseId, now = new Date()) {
-  const transaction = await sequelize.transaction();
-
-  try {
-    const course = await Course.findByPk(courseId, { transaction });
-    if (!course) {
-      throw new AppError(404, "COURSE_NOT_FOUND", "Cursul nu a fost găsit.");
-    }
-
-    if (!isWithinEnrollmentWindow(course, now)) {
-      throw new AppError(
-        409,
-        "WINDOW_CLOSED",
-        "Perioada de înscriere pentru acest curs nu este deschisă."
-      );
-    }
-
-    // Verificăm rapid dacă există deja o înscriere activă
-    const existingActive = await Enrollment.findOne({
-      where: {
-        studentId,
-        courseId,
-        status: { [Op.in]: ACTIVE_STATUSES },
-      },
-      transaction,
+  return enqueueWrite(async () => {
+    const transaction = await sequelize.transaction({
+      type: Transaction.TYPES.IMMEDIATE,
     });
-    if (existingActive) {
-      throw new AppError(
-        409,
-        "ALREADY_ENROLLED",
-        "Ești deja înscris sau pe lista de așteptare la acest curs."
-      );
-    }
 
-    // UPDATE atomic: alocă locul DOAR dacă enrolled_count < capacity
-    const [, metadata] = await sequelize.query(
-      `UPDATE courses
-       SET enrolled_count = enrolled_count + 1,
-           updated_at = :updatedAt
-       WHERE id = :courseId
-         AND enrolled_count < capacity`,
-      {
-        replacements: {
-          courseId,
-          updatedAt: now.toISOString(),
-        },
-        type: QueryTypes.UPDATE,
-        transaction,
+    try {
+      const course = await Course.findByPk(courseId, { transaction });
+      if (!course) {
+        throw new AppError(404, "COURSE_NOT_FOUND", "Cursul nu a fost găsit.");
       }
-    );
 
-    const seatAllocated = Number(metadata) > 0;
-    let status = "ENROLLED";
-    let waitlistPosition = null;
+      if (!isWithinEnrollmentWindow(course, now)) {
+        throw new AppError(
+          409,
+          "WINDOW_CLOSED",
+          "Perioada de înscriere pentru acest curs nu este deschisă."
+        );
+      }
 
-    if (!seatAllocated) {
-      status = "WAITLISTED";
-      const maxPos = await Enrollment.max("waitlistPosition", {
-        where: { courseId, status: "WAITLISTED" },
+      // Verificăm rapid dacă există deja o înscriere activă
+      const existingActive = await Enrollment.findOne({
+        where: {
+          studentId,
+          courseId,
+          status: { [Op.in]: ACTIVE_STATUSES },
+        },
         transaction,
       });
-      waitlistPosition = (Number(maxPos) || 0) + 1;
-    }
+      if (existingActive) {
+        throw new AppError(
+          409,
+          "ALREADY_ENROLLED",
+          "Ești deja înscris sau pe lista de așteptare la acest curs."
+        );
+      }
 
-    const enrollment = await Enrollment.create(
-      {
-        studentId,
-        courseId,
-        status,
-        waitlistPosition,
-      },
-      { transaction }
-    );
-
-    await transaction.commit();
-    return enrollment;
-  } catch (err) {
-    await transaction.rollback();
-    if (err?.name === "SequelizeUniqueConstraintError") {
-      throw new AppError(
-        409,
-        "ALREADY_ENROLLED",
-        "Ești deja înscris sau pe lista de așteptare la acest curs."
+      // UPDATE atomic: alocă locul DOAR dacă enrolled_count < capacity
+      const [, metadata] = await sequelize.query(
+        `UPDATE courses
+         SET enrolled_count = enrolled_count + 1,
+             updated_at = :updatedAt
+         WHERE id = :courseId
+           AND enrolled_count < capacity`,
+        {
+          replacements: {
+            courseId,
+            updatedAt: now.toISOString(),
+          },
+          type: QueryTypes.UPDATE,
+          transaction,
+        }
       );
+
+      const seatAllocated = Number(metadata) > 0;
+      let status = "ENROLLED";
+      let waitlistPosition = null;
+
+      if (!seatAllocated) {
+        status = "WAITLISTED";
+        const maxPos = await Enrollment.max("waitlistPosition", {
+          where: { courseId, status: "WAITLISTED" },
+          transaction,
+        });
+        waitlistPosition = (Number(maxPos) || 0) + 1;
+      }
+
+      const enrollment = await Enrollment.create(
+        {
+          studentId,
+          courseId,
+          status,
+          waitlistPosition,
+        },
+        { transaction }
+      );
+
+      await transaction.commit();
+      return enrollment;
+    } catch (err) {
+      if (!transaction.finished) {
+        await transaction.rollback();
+      }
+      if (err?.name === "SequelizeUniqueConstraintError") {
+        throw new AppError(
+          409,
+          "ALREADY_ENROLLED",
+          "Ești deja înscris sau pe lista de așteptare la acest curs."
+        );
+      }
+      throw err;
     }
-    throw err;
-  }
+  });
 }
 
 export async function cancelEnrollment(studentId, courseId, now = new Date()) {
-  const transaction = await sequelize.transaction();
-  let promotionEvent = null;
-
-  try {
-    const enrollment = await Enrollment.findOne({
-      where: {
-        studentId,
-        courseId,
-        status: { [Op.in]: ACTIVE_STATUSES },
-      },
-      transaction,
+  const { enrollment, promotionEvent } = await enqueueWrite(async () => {
+    const transaction = await sequelize.transaction({
+      type: Transaction.TYPES.IMMEDIATE,
     });
+    let promotion = null;
+    let removedWaitlistPosition = null;
 
-    if (!enrollment) {
-      throw new AppError(
-        404,
-        "ENROLLMENT_NOT_FOUND",
-        "Nu există o înscriere activă pentru acest curs."
-      );
-    }
-
-    if (!canTransition(enrollment.status, "CANCELLED")) {
-      throw new AppError(
-        409,
-        "INVALID_TRANSITION",
-        `Tranziția din ${enrollment.status} în CANCELLED nu este permisă.`
-      );
-    }
-
-    const previousStatus = enrollment.status;
-    await enrollment.update(
-      { status: "CANCELLED", waitlistPosition: null },
-      { transaction }
-    );
-
-    if (previousStatus === "ENROLLED") {
-      const nextWaitlisted = await Enrollment.findOne({
-        where: { courseId, status: "WAITLISTED" },
-        order: [
-          ["waitlistPosition", "ASC"],
-          ["createdAt", "ASC"],
-        ],
+    try {
+      const activeEnrollment = await Enrollment.findOne({
+        where: {
+          studentId,
+          courseId,
+          status: { [Op.in]: ACTIVE_STATUSES },
+        },
         transaction,
       });
 
-      if (nextWaitlisted) {
-        if (!canTransition(nextWaitlisted.status, "ENROLLED")) {
-          throw new AppError(
-            409,
-            "INVALID_TRANSITION",
-            "Nu s-a putut promova studentul de pe lista de așteptare."
+      if (!activeEnrollment) {
+        throw new AppError(
+          404,
+          "ENROLLMENT_NOT_FOUND",
+          "Nu există o înscriere activă pentru acest curs."
+        );
+      }
+
+      if (!canTransition(activeEnrollment.status, "CANCELLED")) {
+        throw new AppError(
+          409,
+          "INVALID_TRANSITION",
+          `Tranziția din ${activeEnrollment.status} în CANCELLED nu este permisă.`
+        );
+      }
+
+      const previousStatus = activeEnrollment.status;
+      if (previousStatus === "WAITLISTED") {
+        removedWaitlistPosition = activeEnrollment.waitlistPosition;
+      }
+
+      await activeEnrollment.update(
+        { status: "CANCELLED", waitlistPosition: null },
+        { transaction }
+      );
+
+      if (previousStatus === "ENROLLED") {
+        const nextWaitlisted = await Enrollment.findOne({
+          where: { courseId, status: "WAITLISTED" },
+          order: [
+            ["waitlistPosition", "ASC"],
+            ["createdAt", "ASC"],
+          ],
+          transaction,
+        });
+
+        if (nextWaitlisted) {
+          if (!canTransition(nextWaitlisted.status, "ENROLLED")) {
+            throw new AppError(
+              409,
+              "INVALID_TRANSITION",
+              "Nu s-a putut promova studentul de pe lista de așteptare."
+            );
+          }
+
+          const promotedFromPosition = nextWaitlisted.waitlistPosition;
+
+          await nextWaitlisted.update(
+            { status: "ENROLLED", waitlistPosition: null },
+            { transaction }
+          );
+
+          removedWaitlistPosition = promotedFromPosition;
+
+          promotion = {
+            event: "WAITLIST_PROMOTED",
+            courseId,
+            studentId: nextWaitlisted.studentId,
+            enrollmentId: nextWaitlisted.id,
+            promotedAt: now.toISOString(),
+          };
+        } else {
+          await sequelize.query(
+            `UPDATE courses
+             SET enrolled_count = enrolled_count - 1,
+                 updated_at = :updatedAt
+             WHERE id = :courseId
+               AND enrolled_count > 0`,
+            {
+              replacements: {
+                courseId,
+                updatedAt: now.toISOString(),
+              },
+              type: QueryTypes.UPDATE,
+              transaction,
+            }
           );
         }
+      }
 
-        await nextWaitlisted.update(
-          { status: "ENROLLED", waitlistPosition: null },
-          { transaction }
-        );
-
-        promotionEvent = {
-          event: "WAITLIST_PROMOTED",
-          courseId,
-          studentId: nextWaitlisted.studentId,
-          enrollmentId: nextWaitlisted.id,
-          promotedAt: now.toISOString(),
-        };
-      } else {
+      if (removedWaitlistPosition !== null) {
         await sequelize.query(
-          `UPDATE courses
-           SET enrolled_count = enrolled_count - 1,
+          `UPDATE enrollments
+           SET waitlist_position = waitlist_position - 1,
                updated_at = :updatedAt
-           WHERE id = :courseId
-             AND enrolled_count > 0`,
+           WHERE course_id = :courseId
+             AND status = 'WAITLISTED'
+             AND waitlist_position > :removedPos`,
           {
             replacements: {
               courseId,
+              removedPos: removedWaitlistPosition,
               updatedAt: now.toISOString(),
             },
             type: QueryTypes.UPDATE,
@@ -217,23 +264,26 @@ export async function cancelEnrollment(studentId, courseId, now = new Date()) {
           }
         );
       }
+
+      await transaction.commit();
+      return { enrollment: activeEnrollment, promotionEvent: promotion };
+    } catch (err) {
+      if (!transaction.finished) {
+        await transaction.rollback();
+      }
+      throw err;
     }
+  });
 
-    await transaction.commit();
-
-    // Notificarea se trimite DUPĂ commit, ca să nu țină tranzacția DB blocată
-    if (promotionEvent) {
-      await notifyPromotion(promotionEvent);
-    }
-
-    return {
-      enrollment,
-      promotedStudentId: promotionEvent ? promotionEvent.studentId : null,
-    };
-  } catch (err) {
-    await transaction.rollback();
-    throw err;
+  // Notificarea se trimite DUPĂ commit și în afara cozii de scriere
+  if (promotionEvent) {
+    await notifyPromotion(promotionEvent);
   }
+
+  return {
+    enrollment,
+    promotedStudentId: promotionEvent ? promotionEvent.studentId : null,
+  };
 }
 
 export async function getStudentEnrollments(studentId) {
@@ -280,30 +330,36 @@ export async function getStudentEnrollments(studentId) {
 }
 
 export async function expireWaitlistForCourse(courseId, now = new Date()) {
-  const transaction = await sequelize.transaction();
-  try {
-    const course = await Course.findByPk(courseId, { transaction });
-    if (!course) {
-      throw new AppError(404, "COURSE_NOT_FOUND", "Cursul nu a fost găsit.");
-    }
+  return enqueueWrite(async () => {
+    const transaction = await sequelize.transaction({
+      type: Transaction.TYPES.IMMEDIATE,
+    });
+    try {
+      const course = await Course.findByPk(courseId, { transaction });
+      if (!course) {
+        throw new AppError(404, "COURSE_NOT_FOUND", "Cursul nu a fost găsit.");
+      }
 
-    if (now <= new Date(course.enrollEnd)) {
-      throw new AppError(
-        409,
-        "WINDOW_STILL_OPEN",
-        "Fereastra de înscriere nu s-a închis încă."
+      if (now <= new Date(course.enrollEnd)) {
+        throw new AppError(
+          409,
+          "WINDOW_STILL_OPEN",
+          "Fereastra de înscriere nu s-a închis încă."
+        );
+      }
+
+      const [updatedCount] = await Enrollment.update(
+        { status: "EXPIRED", waitlistPosition: null },
+        { where: { courseId, status: "WAITLISTED" }, transaction }
       );
+
+      await transaction.commit();
+      return { expiredCount: updatedCount };
+    } catch (err) {
+      if (!transaction.finished) {
+        await transaction.rollback();
+      }
+      throw err;
     }
-
-    const [updatedCount] = await Enrollment.update(
-      { status: "EXPIRED", waitlistPosition: null },
-      { where: { courseId, status: "WAITLISTED" }, transaction }
-    );
-
-    await transaction.commit();
-    return { expiredCount: updatedCount };
-  } catch (err) {
-    await transaction.rollback();
-    throw err;
-  }
+  });
 }
