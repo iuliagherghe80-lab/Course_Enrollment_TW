@@ -15,7 +15,7 @@
     "db:init": "npm --prefix server run db:init",
     "seed": "node -e \"console.log('seed placeholder - pending B5')\"",
     "test": "npm --prefix server test --if-present",
-    "coverage": "node -e \"console.log('coverage placeholder - pending C7/CI')\"",
+    "coverage": "npm --prefix server run coverage",
     "test:e2e": "node -e \"console.log('test:e2e placeholder - pending C7/E2E')\"",
     "load": "node -e \"console.log('load placeholder - pending B6/k6')\"",
     "sim:notify": "node -e \"console.log('sim:notify placeholder - pending C6')\""
