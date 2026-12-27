@@ -41,9 +41,36 @@ const CREATE_UNIQUE_EDITIE = `
 CREATE UNIQUE INDEX IF NOT EXISTS courses_code_semester_year
   ON courses (code, semester, year);`;
 
+const CREATE_ENROLLMENTS = `
+CREATE TABLE IF NOT EXISTS enrollments (
+  id                INTEGER  PRIMARY KEY AUTOINCREMENT,
+  student_id        INTEGER  NOT NULL,
+  course_id         INTEGER  NOT NULL,
+  status            TEXT     NOT NULL,
+  waitlist_position INTEGER,
+  created_at        DATETIME NOT NULL,
+  updated_at        DATETIME NOT NULL,
+  FOREIGN KEY (student_id) REFERENCES users (id) ON DELETE CASCADE,
+  FOREIGN KEY (course_id)  REFERENCES courses (id) ON DELETE CASCADE,
+  CONSTRAINT status_valid CHECK (status IN ('ENROLLED', 'WAITLISTED', 'CANCELLED', 'EXPIRED')),
+  CONSTRAINT waitlist_pozitiva CHECK (waitlist_position IS NULL OR waitlist_position > 0)
+);`;
+
+const CREATE_UNIQUE_ACTIVE_ENROLLMENT = `
+CREATE UNIQUE INDEX IF NOT EXISTS enrollments_active_unique
+  ON enrollments (student_id, course_id)
+  WHERE status IN ('ENROLLED', 'WAITLISTED');`;
+
+const CREATE_ENROLLMENTS_COURSE_STATUS_IDX = `
+CREATE INDEX IF NOT EXISTS enrollments_course_status_idx
+  ON enrollments (course_id, status, waitlist_position, created_at);`;
+
 export async function createSchema() {
   await sequelize.query(CREATE_USERS);
   await sequelize.query(CREATE_UNIQUE_EMAIL);
   await sequelize.query(CREATE_COURSES);
   await sequelize.query(CREATE_UNIQUE_EDITIE);
+  await sequelize.query(CREATE_ENROLLMENTS);
+  await sequelize.query(CREATE_UNIQUE_ACTIVE_ENROLLMENT);
+  await sequelize.query(CREATE_ENROLLMENTS_COURSE_STATUS_IDX);
 }
