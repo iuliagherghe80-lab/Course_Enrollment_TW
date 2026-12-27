@@ -1,3 +1,17 @@
+export class AppError extends Error {
+  constructor(status, code, message, details = []) {
+    super(message);
+    this.name = "AppError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export function notFoundHandler(req, res, next) {
+  next(new AppError(404, "NOT_FOUND", "Resursa nu a fost găsită."));
+}
+
 export function errorHandler(err, req, res, next) {
   if (res.headersSent) {
     return next(err);
