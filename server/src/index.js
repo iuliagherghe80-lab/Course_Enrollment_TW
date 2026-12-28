@@ -5,6 +5,8 @@ import authRouter from "./routes/auth.js";
 import enrollmentsRouter from "./routes/enrollments.js";
 import { notFoundHandler, errorHandler } from "./middleware/errorHandle.js";
 
+import coursesRouter from "./routes/courses.js";
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -17,6 +19,8 @@ app.use(express.json());
 
 app.use("/api/auth", authRouter);
 app.use("/api", enrollmentsRouter);
+
+app.use("/api", coursesRouter);
 
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok" });
