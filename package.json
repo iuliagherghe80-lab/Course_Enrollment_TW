@@ -17,7 +17,7 @@
     "test": "npm --prefix server test --if-present",
     "coverage": "npm --prefix server run coverage",
     "test:e2e": "node -e \"console.log('test:e2e placeholder - pending C7/E2E')\"",
-    "load": "node -e \"console.log('load placeholder - pending B6/k6')\"",
+    "load": "artillery run --output load/rezultate/baseline.json load/catalog.yml",
     "sim:notify": "node -e \"console.log('sim:notify placeholder - pending C6')\""
   },
   "repository": {
@@ -29,6 +29,7 @@
   },
   "homepage": "https://github.com/iuliagherghe80-lab/Course_Enrollment_TW#readme",
   "devDependencies": {
+    "artillery": "^2.0.34",
     "concurrently": "^10.1.0"
   }
 }
