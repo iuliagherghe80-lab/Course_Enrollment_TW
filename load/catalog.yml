@@ -1,0 +1,43 @@
+config:
+  target: "http://localhost:3000"
+  phases:
+    - name: nivel-1-usor
+      duration: 30
+      arrivalRate: 10
+    - name: nivel-2-mediu
+      duration: 30
+      arrivalRate: 30
+    - name: nivel-3-greu
+      duration: 30
+      arrivalRate: 60
+    - name: saturare
+      duration: 60
+      arrivalRate: 60
+      rampTo: 300
+
+before:
+  flow:
+    - post:
+        url: "/api/auth/login"
+        json:
+          email: "student@test.ro"
+          password: "Parola123!"
+        capture:
+          - json: "$.token"
+            as: "token"
+
+scenarios:
+  - name: "Rasfoire catalog"
+    flow:
+      - get:
+          url: "/api/courses?page={{ $randomNumber(1, 200) }}&limit=20"
+          headers:
+            Authorization: "Bearer {{ token }}"
+      - get:
+          url: "/api/courses?department=CSIE&sort=credits&order=desc&limit=20"
+          headers:
+            Authorization: "Bearer {{ token }}"
+      - get:
+          url: "/api/courses?search=statistica&limit=20"
+          headers:
+            Authorization: "Bearer {{ token }}"
