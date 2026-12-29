@@ -13,7 +13,7 @@
     "build": "npm --prefix client run build",
     "start": "npm --prefix server start",
     "db:init": "npm --prefix server run db:init",
-    "seed": "node -e \"console.log('seed placeholder - pending B5')\"",
+    "seed": "npm --prefix server run seed",
     "test": "npm --prefix server test --if-present",
     "coverage": "npm --prefix server run coverage",
     "test:e2e": "node -e \"console.log('test:e2e placeholder - pending C7/E2E')\"",
