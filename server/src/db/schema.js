@@ -65,6 +65,13 @@ const CREATE_ENROLLMENTS_COURSE_STATUS_IDX = `
 CREATE INDEX IF NOT EXISTS enrollments_course_status_idx
   ON enrollments (course_id, status, waitlist_position, created_at);`;
 
+const CREATE_INDEXURI_CATALOG = [
+  `CREATE INDEX IF NOT EXISTS courses_title_id ON courses (title, id);`,
+  `CREATE INDEX IF NOT EXISTS courses_department_title ON courses (department, title, id);`,
+  `CREATE INDEX IF NOT EXISTS courses_semester_year ON courses (semester, year);`,
+  `CREATE INDEX IF NOT EXISTS courses_credits_id ON courses (credits , id);`,
+];
+
 export async function createSchema() {
   await sequelize.query(CREATE_USERS);
   await sequelize.query(CREATE_UNIQUE_EMAIL);
@@ -73,4 +80,7 @@ export async function createSchema() {
   await sequelize.query(CREATE_ENROLLMENTS);
   await sequelize.query(CREATE_UNIQUE_ACTIVE_ENROLLMENT);
   await sequelize.query(CREATE_ENROLLMENTS_COURSE_STATUS_IDX);
+  for (const sql of CREATE_INDEXURI_CATALOG) {
+    await sequelize.query(sql);
+  }
 }
