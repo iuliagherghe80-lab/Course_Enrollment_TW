@@ -17,7 +17,8 @@
     "test": "npm --prefix server test --if-present",
     "coverage": "npm --prefix server run coverage",
     "test:e2e": "node -e \"console.log('test:e2e placeholder - pending C7/E2E')\"",
-    "load": "artillery run --output load/rezultate/baseline.json load/catalog.yml",
+    "load": "artillery run --output load/rezultate/dupa-indexuri.json load/catalog.yml",
+    "grafic": "node load/grafic.js",
     "sim:notify": "npm --prefix server run sim:notify"
   },
   "repository": {
