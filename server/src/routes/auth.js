@@ -1,11 +1,10 @@
 import { Router } from "express";
 import { User } from "../models/User.js";
 import { hashPassword, verifyPassword } from "../utils/password.js";
-import { requireAuth, signAuthToken } from "../middleware/auth.js";
+import { AUTH_COOKIE_NAME, requireAuth, signAuthToken } from "../middleware/auth.js";
 import { AppError } from "../middleware/errorHandle.js";
 
 const router = Router();
-const COOKIE_NAME = "auth_token";
 
 function getJwtSecret() {
   const secret = process.env.JWT_SECRET;
@@ -16,7 +15,7 @@ function getJwtSecret() {
 }
 
 function setAuthCookie(res, token) {
-  res.cookie(COOKIE_NAME, token, {
+  res.cookie(AUTH_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
@@ -102,12 +101,16 @@ router.post("/login", async (req, res, next) => {
     const password = req.body?.password;
 
     const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
-    if (!isValidEmail(email) || typeof password !== "string" || password.length === 0) {
+    const details = [];
+    if (!isValidEmail(email)) {
+      details.push({ field: "email", message: "Email invalid sau lipsă." });
+    }
+    if (typeof password !== "string" || password.length === 0) {
+      details.push({ field: "password", message: "Parola este obligatorie." });
+    }
+    if (details.length > 0) {
       return next(
-        new AppError(400, "VALIDATION_ERROR", "Emailul și parola sunt obligatorii.", [
-          { field: "email", message: "Email invalid sau lipsă." },
-          { field: "password", message: "Parola este obligatorie." },
-        ])
+        new AppError(400, "VALIDATION_ERROR", "Emailul și parola sunt obligatorii.", details)
       );
     }
 
@@ -130,7 +133,7 @@ router.post("/login", async (req, res, next) => {
 });
 
 router.post("/logout", (req, res) => {
-  res.clearCookie(COOKIE_NAME, {
+  res.clearCookie(AUTH_COOKIE_NAME, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",

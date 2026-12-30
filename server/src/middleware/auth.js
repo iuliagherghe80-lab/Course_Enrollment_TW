@@ -1,12 +1,45 @@
 import crypto from "node:crypto";
 import { AppError } from "./errorHandle.js";
 
+export const AUTH_COOKIE_NAME = "auth_token";
+
 function base64UrlEncode(input) {
   return Buffer.from(input).toString("base64url");
 }
 
 function base64UrlDecode(input) {
   return Buffer.from(input, "base64url").toString("utf8");
+}
+
+function parseCookies(cookieHeader) {
+  const cookies = {};
+  if (typeof cookieHeader !== "string" || cookieHeader.length === 0) {
+    return cookies;
+  }
+
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const rawValue = part.slice(idx + 1).trim();
+    try {
+      cookies[key] = decodeURIComponent(rawValue);
+    } catch {
+      cookies[key] = rawValue;
+    }
+  }
+  return cookies;
+}
+
+function extractToken(req) {
+  const authHeader = req.header("authorization") || "";
+  if (authHeader.startsWith("Bearer ")) {
+    const bearer = authHeader.slice(7).trim();
+    if (bearer) return bearer;
+  }
+
+  const cookies = parseCookies(req.header("cookie"));
+  return cookies[AUTH_COOKIE_NAME] || null;
 }
 
 export function signAuthToken(payload, secret, expiresInSeconds = 60 * 60 * 24) {
@@ -30,6 +63,8 @@ export function verifyAuthToken(token, secret) {
   if (parts.length !== 3) return null;
 
   const [header, body, sig] = parts;
+  if (!header || !body || !sig) return null;
+
   const expected = crypto
     .createHmac("sha256", secret)
     .update(`${header}.${body}`)
@@ -40,8 +75,20 @@ export function verifyAuthToken(token, secret) {
   if (sigBuf.length !== expBuf.length) return null;
   if (!crypto.timingSafeEqual(sigBuf, expBuf)) return null;
 
-  const payload = JSON.parse(base64UrlDecode(body));
-  if (!payload?.exp || payload.exp < Math.floor(Date.now() / 1000)) {
+  let parsedHeader;
+  let payload;
+  try {
+    parsedHeader = JSON.parse(base64UrlDecode(header));
+    payload = JSON.parse(base64UrlDecode(body));
+  } catch {
+    return null;
+  }
+
+  if (parsedHeader?.alg !== "HS256") {
+    return null;
+  }
+
+  if (typeof payload?.exp !== "number" || payload.exp < Math.floor(Date.now() / 1000)) {
     return null;
   }
   return payload;
@@ -53,11 +100,7 @@ export function requireAuth(req, res, next) {
     return next(new AppError(500, "CONFIG_ERROR", "Lipsește configurarea JWT_SECRET."));
   }
 
-  const authHeader = req.header("authorization") || "";
-  const token = authHeader.startsWith("Bearer ")
-    ? authHeader.slice(7).trim()
-    : null;
-
+  const token = extractToken(req);
   if (!token) {
     return next(new AppError(401, "UNAUTHORIZED", "Autentificarea este obligatorie."));
   }
