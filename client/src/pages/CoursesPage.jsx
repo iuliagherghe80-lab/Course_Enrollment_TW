@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { coursesApi } from "../api/courses";
 import { enrollmentsApi } from "../api/enrollments";
+import { useAuth } from "../context/useAuth";
 import "./CoursesPage.css";
 
 const DEPARTAMENTE = ["CSIE", "MATE", "FABIZ", "REI", "MAN", "FIN", "MK", "ETA"];
@@ -30,6 +31,11 @@ export function CoursesPage() {
 
   const [cursInLucru, setCursInLucru] = useState(null);
   const [mesaj, setMesaj] = useState(null);
+  const [inscrierileMele, setInscrierileMele] = useState({});
+  const [reincarca, setReincarca] = useState(0);
+
+  const { user } = useAuth();
+  const esteStudent = user?.role === "STUDENT";
 
   useEffect(() => {
     const ceas = setTimeout(() => {
@@ -39,6 +45,43 @@ export function CoursesPage() {
 
     return () => clearTimeout(ceas);
   }, [cautareScrisa]);
+
+  useEffect(() => {
+    if (!esteStudent) {
+      return;
+    }
+
+    let activ = true;
+
+    async function incarcaInscrierile() {
+      try {
+        const date = await enrollmentsApi.listMine();
+        if (!activ) {
+          return;
+        }
+        const dupaCurs = {};
+        for (const item of date.items) {
+          if (item.status === "ENROLLED" || item.status === "WAITLISTED") {
+            dupaCurs[item.courseId] = item.status;
+          }
+        }
+        setInscrierileMele(dupaCurs);
+      } catch {
+        //Butoanele raman pe neutru
+      }
+    }
+
+    incarcaInscrierile();
+    return () => { activ = false; };
+  }, [esteStudent, reincarca]);
+
+  useEffect(() => {
+    if (!mesaj) {
+      return;
+    }
+    const ceas = setTimeout(() => setMesaj(null), 4000);
+    return () => clearTimeout(ceas);
+  }, [mesaj]);
 
   useEffect(() => {
     const controler = new AbortController();
@@ -78,27 +121,56 @@ export function CoursesPage() {
     incarca();
 
     return () => controler.abort();
-  }, [cautare, department, semester, sort, order, page]);
+  }, [cautare, department, semester, sort, order, page, reincarca]);
 
   function schimbaFiltru(functieDeSetare, valoare) {
     functieDeSetare(valoare);
     setPage(1);
   }
 
+  function arataMesaj(text, fel) {
+    setMesaj({ text, fel });
+  }
+
   async function inscrieLa(curs) {
-    setMesaj(null);
     setCursInLucru(curs.id);
 
     try {
       const raspuns = await enrollmentsApi.enroll(curs.id);
       const stare = raspuns?.enrollment?.status;
+
+      setInscrierileMele((vechi) => ({ ...vechi, [curs.id]: stare }));
+
       if (stare === "WAITLISTED") {
-        setMesaj(`Cursul ${curs.code} este plin. Ai intrat pe lista de asteptare.`);
+        arataMesaj(`${curs.code} este plin. Ai intrat pe lista de asteptare.`, "atentie");
       } else {
-        setMesaj(`Te-ai inscris la ${curs.code}.`);
+        arataMesaj(`Te-ai inscris la ${curs.code}.`, "reusita");
       }
+
+      setReincarca((n) => n + 1);
     } catch (err) {
-      setMesaj(err?.message || "Inscrierea nu a reusit.");
+      arataMesaj(err?.message || "Inscrierea nu a reusit.", "eroare");
+    } finally {
+      setCursInLucru(null);
+    }
+  }
+
+  async function anuleazaLa(curs) {
+    setCursInLucru(curs.id);
+
+    try {
+      await enrollmentsApi.cancel(curs.id);
+
+      setInscrierileMele((vechi) => {
+        const nou = { ...vechi };
+        delete nou[curs.id];
+        return nou;
+      });
+
+      arataMesaj(`Ai renuntat la ${curs.code}.`, "reusita");
+      setReincarca((n) => n + 1);
+    } catch (err) {
+      arataMesaj(err?.message || "Anularea nu a reusit.", "eroare");
     } finally {
       setCursInLucru(null);
     }
@@ -110,13 +182,13 @@ export function CoursesPage() {
     <section className="catalog">
       <h1>Catalog cursuri</h1>
       <div className="catalog-filtre">
-        <labell>
+        <label>
           Cauta dupa cod sau titlu
           <input type="search" value={cautareScrisa}
             onChange={(e) => setCautareScrisa(e.target.value)}
             placeholder="de exemplu: statistica"
           />
-        </labell>
+        </label>
 
         <label>
           Departament
@@ -164,7 +236,14 @@ export function CoursesPage() {
         </label>
       </div>
 
-      {mesaj && <p className="catalog-mesaj" role="status">{mesaj}</p>}
+      {mesaj && (
+        <div className={`catalog-toast ${mesaj.fel}`} role="status">
+          {mesaj.text}
+          <button type="button" className="catalog-toast-inchide" onClick={() => setMesaj(null)}>
+            ×
+          </button>
+        </div>
+      )}
       {error && (
         <div className="catalog-eroare" role="alert">
           <p>{error}</p>
@@ -186,6 +265,34 @@ export function CoursesPage() {
               const locuriRamase = curs.capacity - curs.enrolledCount;
               const estePlin = locuriRamase <= 0;
 
+              const acum = new Date();
+              const fereastraDeschisa =
+                new Date(curs.enrollStart) <= acum && acum < new Date(curs.enrollEnd);
+
+              const stareaMea = inscrierileMele[curs.id];
+              const seTrimite = cursInLucru === curs.id;
+
+              let clasaLocuri = "catalog-locuri";
+              let textLocuri = locuriRamase + " locuri libere din " + curs.capacity;
+              if (estePlin) {
+                clasaLocuri = "catalog-locuri plin";
+                textLocuri = "Niciun loc liber";
+              }
+
+              let textAnulare = "Renunta";
+              if (seTrimite) {
+                textAnulare = "Se trimite...";
+              }
+
+              let textInscriere = "Inscrie-ma";
+              if (seTrimite) {
+                textInscriere = "Se trimite...";
+              } else if (!fereastraDeschisa) {
+                textInscriere = "Inscrieri inchise";
+              } else if (estePlin) {
+                textInscriere = "Intra pe lista de asteptare";
+              }
+
               return (
                 <article className="catalog-card" key={curs.id}>
                   <h2>{curs.code} — {curs.title}</h2>
@@ -194,21 +301,41 @@ export function CoursesPage() {
                     {curs.department} · Sem. {curs.semester} · An {curs.year} · {curs.credits} credite
                   </p>
 
-                  <p className={estePlin ? "catalog-locuri plin" : "catalog-locuri"}>
-                    {estePlin
-                      ? "Niciun loc liber"
-                      : `${locuriRamase} locuri libere din ${curs.capacity}`}
-                  </p>
+                  <p className={clasaLocuri}>{textLocuri}</p>
 
-                  <button
-                    type="button"
-                    disabled={cursInLucru === curs.id}
-                    onClick={() => inscrieLa(curs)}
-                  >
-                    {cursInLucru === curs.id
-                      ? "Se trimite..."
-                      : estePlin ? "Intra pe lista de asteptare" : "Inscrie-ma"}
-                  </button>
+                  {!fereastraDeschisa && (
+                    <p className="catalog-inchis">
+                      Inscrierile sunt inchise pentru acest curs.
+                    </p>
+                  )}
+
+                  {stareaMea === "ENROLLED" && (
+                    <p className="catalog-starea-mea reusita">Esti inscris la acest curs.</p>
+                  )}
+
+                  {stareaMea === "WAITLISTED" && (
+                    <p className="catalog-starea-mea atentie">Esti pe lista de asteptare.</p>
+                  )}
+
+                  {esteStudent && stareaMea && (
+                    <button
+                      type="button"
+                      disabled={seTrimite}
+                      onClick={() => anuleazaLa(curs)}
+                    >
+                      {textAnulare}
+                    </button>
+                  )}
+
+                  {esteStudent && !stareaMea && (
+                    <button
+                      type="button"
+                      disabled={seTrimite || !fereastraDeschisa}
+                      onClick={() => inscrieLa(curs)}
+                    >
+                      {textInscriere}
+                    </button>
+                  )}
                 </article>
               );
             })}
