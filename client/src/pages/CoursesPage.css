@@ -1,4 +1,106 @@
 .catalog{
-    padding: 1rem 1.5rem;
     text-align: left;
+    padding: 16px 24px;
+}
+
+.catalog-filtre{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 16px 0;
+}
+
+.catalog-filtre label{
+    flex: 1 1 160px;
+    display:  flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 15px;
+}
+
+.catalog-filtre label:first-child{
+    flex: 2 1 260px;
+}
+
+.catalog-filtre input,
+.catalog-filtre select{
+    padding: 8px 10px;
+    border:  1px solid var(--border);
+    border-radius: 6px;
+    background-color: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 16px;
+}
+
+.catalog-lista{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+
+.catalog-card{
+    flex: 1 1 280px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.catalog-card h2{
+    font-size: 17px;
+    margin: 0;
+    color: var(--text-h);
+}
+
+.catalog-meta {
+    font-size: 15px;
+    margin: 0;
+}
+
+.catalog-locuri {
+    font-size: 15px;
+    font-weight: 600;
+    margin: 0;
+}
+
+.catalog-locuri.plin {
+    color: #b45309;
+}
+
+.catalog-paginare{
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    margin-top: 24px;
+}
+
+.catalog-eroare {
+    padding: 12px 16px;
+    margin-bottom: 16px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--accent-bg);
+}
+
+.catalog-mesaj {
+    padding: 10px 12px;
+    margin-bottom: 16px;
+    border-radius: 6px;
+    border: 1px solid var(--accent-border);
+    font-size: 16px;
+}
+
+@media (max-width: 520px) {
+    .catalog-filtre label,
+    .catalog-filtre label:first-child {
+        flex: 1 1 100%;
+    }
+
+    .catalog {
+        padding: 12px;
+    }
 }
