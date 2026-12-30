@@ -10,6 +10,7 @@ import authRouter from "./routes/auth.js";
 import enrollmentsRouter from "./routes/enrollments.js";
 import coursesRouter from "./routes/courses.js";
 import { notFoundHandler, errorHandler } from "./middleware/errorHandle.js";
+import adminReportsRouter from "./routes/adminReports.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -33,6 +34,7 @@ export function createApp() {
   app.use("/api/auth", authRouter);
   app.use("/api", enrollmentsRouter);
   app.use("/api", coursesRouter);
+  app.use("/api/admin", adminReportsRouter);
   app.use("/api", notFoundHandler);
 
   if (process.env.NODE_ENV === "production") {
