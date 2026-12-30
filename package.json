@@ -18,7 +18,7 @@
     "coverage": "npm --prefix server run coverage",
     "test:e2e": "node -e \"console.log('test:e2e placeholder - pending C7/E2E')\"",
     "load": "artillery run --output load/rezultate/baseline.json load/catalog.yml",
-    "sim:notify": "node -e \"console.log('sim:notify placeholder - pending C6')\""
+    "sim:notify": "npm --prefix server run sim:notify"
   },
   "repository": {
     "type": "git",
