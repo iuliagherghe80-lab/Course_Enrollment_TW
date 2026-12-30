@@ -17,7 +17,9 @@ export function errorHandler(err, req, res, next) {
     return next(err);
   }
 
-  if (err?.name === "SequelizeUniqueConstraintError") {
+  if (err instanceof SyntaxError && err?.status === 400 && "body" in err) {
+    err = new AppError(400, "INVALID_JSON", "Corpul cererii nu este JSON valid.");
+  } else if (err?.name === "SequelizeUniqueConstraintError") {
     err = new AppError(409, "CONFLICT", "Înregistrarea există deja.");
   } else if (err?.name === "SequelizeValidationError") {
     const validationDetails = (err.errors || []).map((e) => ({
