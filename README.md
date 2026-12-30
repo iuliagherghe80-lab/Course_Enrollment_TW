@@ -35,7 +35,7 @@ Prima regulă este invarianta critică a proiectului. Nu o verificăm doar în i
 
 Node.js 22 LTS și Express 5 pentru API, Sequelize 6 peste SQLite în mod WAL, React 19 cu Vite și React Router pentru interfață. Totul în JavaScript cu module ECMAScript, fără TypeScript.
 
-Pentru testare folosim Jest și Supertest pe backend, Playwright pentru fluxul end-to-end și k6 pentru testele de încărcare. Nu am folosit servicii plătite, containere sau microservicii.
+Pentru testare folosim `node --test` cu `fetch` nativ pe backend, Playwright pentru fluxul end-to-end și Artillery 2.0.34 pentru testele de încărcare. Nu am folosit servicii plătite, containere sau microservicii.
 
 ## Instalare și rulare
 
@@ -46,11 +46,10 @@ npm install
 npm run install:all
 ```
 
-Copiați fișierele de configurare și completați-le:
+Copiați fișierul de configurare din rădăcină în `server/.env` și completați-l:
 
 ```bash
-cp server/.env.example server/.env
-cp client/.env.example client/.env
+cp .env.example server/.env
 ```
 
 În `server/.env`:
@@ -63,9 +62,10 @@ JWT_SECRET=pune-aici-o-valoare-proprie
 CORS_ORIGIN=http://localhost:5173
 NOTIFY_URL=http://localhost:4000/notify
 NOTIFY_TIMEOUT_MS=2000
+NOTIFY_SIM_PORT=4000
 ```
 
-În `client/.env`:
+Opțional, pentru a suprascrie URL-ul implicit al API-ului (`http://localhost:3000/api`), puteți crea `client/.env`:
 
 ```
 VITE_API_URL=http://localhost:3000/api
@@ -87,7 +87,7 @@ curl http://localhost:3000/api/health
 
 Câteva lucruri de care ne-am lovit și noi:
 
-- `npm run seed` durează în jur de [x] secunde, pentru că scrie 10.000 de studenți. Nu-l întrerupeți la mijloc, pentru că rămâne cu date parțiale. Dacă se întâmplă, ștergeți `server/data/app.sqlite` și rulați din nou `npm run db:init`.
+- `npm run seed` durează în jur de 7–8 secunde (7,3 s măsurat local), pentru că scrie 10.000 de studenți și 20.000 de cursuri. Nu-l întrerupeți la mijloc, pentru că rămâne cu date parțiale. Dacă se întâmplă, ștergeți `server/data/app.sqlite` și rulați din nou `npm run db:init`.
 - Dacă primiți `EADDRINUSE`, a rămas un server pornit dintr-o sesiune anterioară. Pe Windows: `netstat -ano | findstr :3000`, apoi `taskkill /PID <pid> /F`.
 - Simulatorul de notificări se pornește separat, cu `npm run sim:notify`. Dacă nu rulează, promovările din lista de așteptare funcționează oricum, doar că apare un avertisment în consolă. Era și intenția: o notificare picată nu trebuie să anuleze promovarea.
 
@@ -95,23 +95,28 @@ Câteva lucruri de care ne-am lovit și noi:
 
 Create de `npm run seed`, valabile doar local:
 
-- student: `student@test.ro` / `Student123!`
-- administrator: `admin@test.ro` / `Admin123!`
+- student: `student@test.ro` / `Parola123!`
+- administrator: `admin@test.ro` / `Parola123!`
+
+*(Toate conturile generate de `seed.js`, inclusiv `student1@test.ro` … `student10000@test.ro`, au parola `Parola123!`.)*
 
 ## Structura proiectului
 
 ```
 server/
   src/
+    db/           conexiunea SQLite, schema, seed și script de măsurare
     models/       definițiile Sequelize și constrângerile
     routes/       rutele Express
     services/     logica de business, inclusiv alocarea locurilor
     middleware/   autentificare, autorizare, tratarea erorilor
+    sim/          simulatorul local de notificări
+    utils/        utilitare (hash și verificare parole)
   tests/
-  seed/
 client/
   src/
-load/             scenariile k6 și rezultatele brute
+e2e/              testul end-to-end Playwright și seed-ul izolat
+load/             scenariul Artillery, scriptul de grafice și rezultatele brute
 docs/             documentația, ADR-urile și dovezile pentru pachete
 ```
 
@@ -207,7 +212,7 @@ Folosim 400 pentru date invalide, 401 pentru lipsa autentificării, 403 când ro
 
 ## Securitate
 
-Parolele sunt stocate ca hash. Secretele stau în `.env`, care e în `.gitignore`; în repository există doar `.env.example`. Validăm pe server tot ce vine de la client, nu doar în formulare. Drepturile se verifică pe fiecare operație și pe fiecare obiect: un student nu poate citi sau anula înscrierea altuia, lucru pe care îl testăm explicit. Interogările trec prin Sequelize, deci sunt parametrizate. CORS e restrâns la originea din `CORS_ORIGIN`.
+Parolele sunt stocate ca hash (`scrypt` cu salt aleator per utilizator și verificare `timingSafeEqual`). Secretele stau în `.env`, care e în `.gitignore`; în repository există doar `.env.example`. Validăm pe server tot ce vine de la client, nu doar în formulare. Autentificarea funcționează cu `Authorization: Bearer <token>` sau cookie `HttpOnly` (`auth_token`). Drepturile se verifică pe fiecare operație și pe fiecare obiect: un student nu poate citi sau anula înscrierea altuia, lucru pe care îl testăm explicit. Interogările trec prin Sequelize și sunt parametrizate. CORS e restrâns la originea din `CORS_ORIGIN`, cu `credentials: true`.
 
 ## Teste
 
@@ -219,18 +224,18 @@ npm run test:e2e
 
 Avem teste de unitate pe tranzițiile de stare și pe regulile de capacitate, teste de integrare pe listare, filtrare, sortare, paginare și persistență, teste negative pe permisiuni și pe date invalide, și un test end-to-end care parcurge autentificarea, căutarea, înscrierea și anularea.
 
-Ultima rulare: [x]% statement coverage și [x]% branch coverage pe codul de backend scris de noi. Am exclus dependențele, migrările și fișierele de configurare; excluderile sunt justificate în `docs/testing.md`, împreună cu zonele pe care știm că le-am testat insuficient și cu riscul pe care îl acceptăm acolo.
+Ultima rulare (`npm run coverage` pe codul de backend, 52/52 teste trecute): **96,33% line coverage** și **89,01% branch coverage** (peste pragurile de 70% / 60%). Am exclus dependențele, fișierele de build, scripturile utilitare de seed/măsurare și fișierele de configurare; excluderile sunt justificate în `docs/testing.md`, împreună cu zonele pe care știm că le-am testat insuficient și cu riscul pe care îl acceptăm acolo.
 
 ## CON: ce se întâmplă la 20 de cereri pe un singur loc
 
 ```bash
 npm run db:init && npm run seed
-npm test -- con
+npm --prefix server exec -- node --test tests/enrollment.test.js
 ```
 
 Seed-ul lasă intenționat un curs cu un singur loc liber. Testul trimite 20 de cereri simultane pentru el și verifică două lucruri separat: ce au primit clienții și ce a rămas în baza de date. Rezultatul corect este o singură înscriere în `ENROLLED`, restul pe lista de așteptare, și `enrolled_count` egal cu `capacity`. Nicio rulare nu trebuie să producă supraalocare.
 
-Am ales varianta cu `UPDATE` condiționat în loc de citire urmată de scriere, pentru că a doua lasă o fereastră între verificare și alocare pe care două cereri simultane o pot traversa împreună. Am verificat asta: implementarea naivă pică testul. Limitele SQLite la scrieri concurente și ce am măsurat sunt discutate în `docs/adr/001-con-alocare-locuri.md`, iar dovezile în `docs/packages/con.md`.
+Am ales varianta cu `UPDATE` condiționat (în tranzacție `IMMEDIATE`, cu coadă de scrieri `enqueueWrite` și `PRAGMA busy_timeout=5000`) în loc de citire urmată de scriere, pentru că a doua lasă o fereastră între verificare și alocare pe care două cereri simultane o pot traversa împreună. Limitele SQLite la scrieri concurente și ce am măsurat sunt discutate în `docs/adr/001-con-alocare-locuri.md`, iar dovezile în `docs/packages/con-package.md`.
 
 ## SCL: unde se sufocă aplicația și ce am optimizat
 
@@ -247,7 +252,7 @@ git checkout scl-before && npm run load
 git checkout main && npm run load
 ```
 
-Blocajul era la listarea cu filtrare și ordonare, care făcea scanare completă de tabel. După indexurile pe `(department, title)` și pe `(semester, year)`, p95 a scăzut de la [x] ms la [x] ms, iar throughput-ul a crescut de la [x] la [x] cereri pe secundă. Planurile de interogare înainte și după, graficele și descrierea mediului de test sunt în `docs/capacity.md` și în `docs/packages/scl.md`.
+Blocajul era la listarea cu filtrare și ordonare, care făcea scanare completă de tabel (`SCAN courses` + `USE TEMP B-TREE FOR ORDER BY`). După adăugarea indexurilor `courses_title_id (title, id)`, `courses_department_title (department, title, id)`, `courses_semester_year (semester, year)` și `courses_credits_id (credits, id)`, capacitatea sustenabilă (p95 sub 800 ms) a crescut de la **67 req/s** la **90 req/s** (+34%), throughput-ul în limita obiectivului de la **63,5** la **90,2 răsp./s** (+42%), p95 la sarcină comparabilă a scăzut de la **2.566 ms** (la 80 req/s) la **37 ms** (la ~90 req/s), iar rata erorilor pe întregul test a scăzut de la **76,2%** la **44,2%**. Planurile de interogare înainte și după, graficele (`load/rezultate/grafice.svg`) și descrierea mediului de test sunt în `docs/capacity.md`, `docs/adr/002-scl-indexuri.md` și `docs/packages/scl-package.md`.
 
 Cifrele nu se compară între calculatoare diferite.
 
